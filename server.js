@@ -6,7 +6,12 @@ const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
-
+require("dotenv").config();
+console.log("[BREVO CONFIG]", {
+  apiKeyConfigured: Boolean(process.env.BREVO_API_KEY),
+  senderEmailConfigured: Boolean(process.env.BREVO_SENDER_EMAIL),
+  senderNameConfigured: Boolean(process.env.BREVO_SENDER_NAME),
+});
 const connection = require("./config/db");
 const authRoute = require("./routes/authRoute");
 const mobileAuthRoute = require("./routes/mobileAuthRoute");
@@ -28,7 +33,10 @@ const {
   getConversationKey,
 } = require("./model/chatSettingModel");
 const { getGroupRoomName } = require("./controllers/groupController");
-const { formatLocation, formatMessagePayload } = require("./utils/messageFormatter");
+const {
+  formatLocation,
+  formatMessagePayload,
+} = require("./utils/messageFormatter");
 const {
   deleteMessageAction,
   editMessageAction,
@@ -36,7 +44,10 @@ const {
   pinMessageAction,
   reactMessageAction,
 } = require("./services/messageActions");
-const { checkBlockStatus, getBlockedPeerIdsSet } = require("./services/blockService");
+const {
+  checkBlockStatus,
+  getBlockedPeerIdsSet,
+} = require("./services/blockService");
 const {
   sendMessagePushNotification,
   sendGroupMessagePushNotification,
@@ -88,15 +99,19 @@ app.set("io", io);
 // Middlewares
 app.use(cors());
 app.use(express.json({ limit: "10mb" }));
-app.use("/uploads", (req, res, next) => {
-  const mediaPath = req.originalUrl;
-  res.on("finish", () => {
-    console.log(
-      `[MEDIA DOWNLOAD] ${res.statusCode} ${mediaPath} (${res.getHeader("content-length") || 0} bytes)`
-    );
-  });
-  next();
-}, express.static(path.join(__dirname, "uploads")));
+app.use(
+  "/uploads",
+  (req, res, next) => {
+    const mediaPath = req.originalUrl;
+    res.on("finish", () => {
+      console.log(
+        `[MEDIA DOWNLOAD] ${res.statusCode} ${mediaPath} (${res.getHeader("content-length") || 0} bytes)`,
+      );
+    });
+    next();
+  },
+  express.static(path.join(__dirname, "uploads")),
+);
 
 // Health check endpoints
 app.get("/", (req, res) => {
@@ -148,11 +163,12 @@ app.use((err, _req, res, _next) => {
 // We do not blindly trust any sender ID sent by the client.
 io.use((socket, next) => {
   const token =
-    socket.handshake.auth?.token ||
-    socket.handshake.headers?.authorization;
+    socket.handshake.auth?.token || socket.handshake.headers?.authorization;
 
   if (!token) {
-    console.warn(`[SOCKET AUTH] ⚠️ Connection rejected: No JWT token provided (Socket ID: ${socket.id})`);
+    console.warn(
+      `[SOCKET AUTH] ⚠️ Connection rejected: No JWT token provided (Socket ID: ${socket.id})`,
+    );
     return next(new Error("Authentication error: No token provided"));
   }
 
@@ -162,7 +178,9 @@ io.use((socket, next) => {
     const decoded = jwt.verify(tokenPart, secret);
 
     if (!decoded || !decoded.userId) {
-      console.warn(`[SOCKET AUTH] ⚠️ Connection rejected: Missing userId in token payload (Socket ID: ${socket.id})`);
+      console.warn(
+        `[SOCKET AUTH] ⚠️ Connection rejected: Missing userId in token payload (Socket ID: ${socket.id})`,
+      );
       return next(new Error("Authentication error: Invalid user token"));
     }
 
@@ -171,7 +189,9 @@ io.use((socket, next) => {
     socket.userId = decoded.userId.toString();
     next();
   } catch (error) {
-    console.warn(`[SOCKET AUTH] ⚠️ Connection rejected: ${error.message} (Socket ID: ${socket.id})`);
+    console.warn(
+      `[SOCKET AUTH] ⚠️ Connection rejected: ${error.message} (Socket ID: ${socket.id})`,
+    );
     return next(new Error("Authentication error: Invalid or expired token"));
   }
 });
@@ -182,7 +202,9 @@ io.use((socket, next) => {
 io.on("connection", (socket) => {
   const userId = socket.userId;
   const userName = socket.user?.name || "User";
-  console.log(`[SOCKET] 👤 Connected: ${userName} (${userId}) [Socket ID: ${socket.id}]`);
+  console.log(
+    `[SOCKET] 👤 Connected: ${userName} (${userId}) [Socket ID: ${socket.id}]`,
+  );
 
   // Each user joins their own private room immediately
   socket.join(userId);
@@ -194,18 +216,21 @@ io.on("connection", (socket) => {
     try {
       const userGroups = await GroupModel.find(
         { "members.userId": userId },
-        "_id"
+        "_id",
       ).lean();
       for (const g of userGroups) {
         socket.join(getGroupRoomName(g._id));
       }
       if (userGroups.length > 0) {
         console.log(
-          `[SOCKET] 👥 User "${userId}" joined ${userGroups.length} group room(s)`
+          `[SOCKET] 👥 User "${userId}" joined ${userGroups.length} group room(s)`,
         );
       }
     } catch (err) {
-      console.error(`[SOCKET] ❌ Failed to join group rooms for ${userId}:`, err.message);
+      console.error(
+        `[SOCKET] ❌ Failed to join group rooms for ${userId}:`,
+        err.message,
+      );
     }
   })();
 
@@ -224,9 +249,11 @@ io.on("connection", (socket) => {
         const updatedUser = await UserModel.findByIdAndUpdate(
           userId,
           { isOnline: true },
-          { new: true, select: "showLastSeen" }
+          { new: true, select: "showLastSeen" },
         );
-        console.log(`[SOCKET STATUS] 🟢 User "${userName}" (${userId}) is now ONLINE`);
+        console.log(
+          `[SOCKET STATUS] 🟢 User "${userName}" (${userId}) is now ONLINE`,
+        );
 
         // Notify other connected users about online status change only if showLastSeen is enabled
         if (updatedUser?.showLastSeen !== false) {
@@ -250,11 +277,14 @@ io.on("connection", (socket) => {
           }
         }
       } catch (err) {
-        console.error(`[SOCKET STATUS] ❌ Failed to update online status for ${userId}:`, err.message);
+        console.error(
+          `[SOCKET STATUS] ❌ Failed to update online status for ${userId}:`,
+          err.message,
+        );
       }
     } else {
       console.log(
-        `[SOCKET STATUS] ℹ️ User "${userName}" (${userId}) connected additional socket (Active count: ${userSockets.size})`
+        `[SOCKET STATUS] ℹ️ User "${userName}" (${userId}) connected additional socket (Active count: ${userSockets.size})`,
       );
     }
 
@@ -269,10 +299,10 @@ io.on("connection", (socket) => {
       if (pendingUndelivered.length > 0) {
         await MessageModel.updateMany(
           { receiverId: userId, status: "sent" },
-          { $set: { status: "delivered" } }
+          { $set: { status: "delivered" } },
         );
         console.log(
-          `[SOCKET DB] 📦 Automatically marked ${pendingUndelivered.length} message(s) as "delivered" for newly connected user ${userId}`
+          `[SOCKET DB] 📦 Automatically marked ${pendingUndelivered.length} message(s) as "delivered" for newly connected user ${userId}`,
         );
 
         // Group by sender to notify each in their private room
@@ -292,19 +322,25 @@ io.on("connection", (socket) => {
             status: "delivered",
           });
           console.log(
-            `[TICK] ✓✓ Emitted "messages_delivered" on reconnect: sender=${sId} (sockets=${senderSockets}), receiver=${userId}, count=${msgIds.length}`
+            `[TICK] ✓✓ Emitted "messages_delivered" on reconnect: sender=${sId} (sockets=${senderSockets}), receiver=${userId}, count=${msgIds.length}`,
           );
         }
       }
     } catch (err) {
-      console.error("[SOCKET DB] ❌ Failed to update pending undelivered messages on connection:", err.message);
+      console.error(
+        "[SOCKET DB] ❌ Failed to update pending undelivered messages on connection:",
+        err.message,
+      );
     }
 
     // Re-emit any pending ringing incoming call to newly connected receiver socket
     try {
       await syncPendingIncomingCallOnConnect({ userId, socket, io });
     } catch (err) {
-      console.error("[CALL] ❌ Failed to sync pending incoming call on connection:", err.message);
+      console.error(
+        "[CALL] ❌ Failed to sync pending incoming call on connection:",
+        err.message,
+      );
     }
   })();
 
@@ -318,38 +354,54 @@ io.on("connection", (socket) => {
     try {
       const user = await UserModel.findById(
         targetUserId,
-        "isOnline lastSeen fullName userId avatarUrl about showLastSeen"
+        "isOnline lastSeen fullName userId avatarUrl about showLastSeen",
       );
       if (!user) return;
 
       const blockStatus = await checkBlockStatus(socket.userId, targetUserId);
-      const showLastSeen = !blockStatus.isBlocked && user.showLastSeen !== false;
+      const showLastSeen =
+        !blockStatus.isBlocked && user.showLastSeen !== false;
       const online = showLastSeen ? isUserOnline(targetUserId) : false;
       socket.emit("user_status", {
         userId: targetUserId,
         fullName: user.fullName || user.name,
         name: user.fullName || user.name,
         isOnline: online,
-        lastSeen: showLastSeen && user.lastSeen ? user.lastSeen.toISOString() : null,
+        lastSeen:
+          showLastSeen && user.lastSeen ? user.lastSeen.toISOString() : null,
         avatarUrl: user.avatarUrl || null,
         about: user.about || "Hey there! I am using TAVRA.",
       });
     } catch (err) {
-      console.error(`[SOCKET] ❌ Failed to fetch user status for ${targetUserId}:`, err.message);
+      console.error(
+        `[SOCKET] ❌ Failed to fetch user status for ${targetUserId}:`,
+        err.message,
+      );
     }
   });
 
   const ALLOWED_LIVE_DURATIONS = new Set([15, 60, 480]);
 
   const validateCoordinateFields = (raw) => {
-    const { latitude, longitude, address, accuracy, capturedAt, heading, speed } = raw;
+    const {
+      latitude,
+      longitude,
+      address,
+      accuracy,
+      capturedAt,
+      heading,
+      speed,
+    } = raw;
     if (
       typeof latitude !== "number" ||
       !Number.isFinite(latitude) ||
       latitude < -90 ||
       latitude > 90
     ) {
-      return { valid: false, message: "Latitude must be a finite number between -90 and 90" };
+      return {
+        valid: false,
+        message: "Latitude must be a finite number between -90 and 90",
+      };
     }
 
     if (
@@ -358,7 +410,10 @@ io.on("connection", (socket) => {
       longitude < -180 ||
       longitude > 180
     ) {
-      return { valid: false, message: "Longitude must be a finite number between -180 and 180" };
+      return {
+        valid: false,
+        message: "Longitude must be a finite number between -180 and 180",
+      };
     }
 
     let cleanAddress = null;
@@ -372,16 +427,31 @@ io.on("connection", (socket) => {
 
     let cleanAccuracy = null;
     if (accuracy !== undefined && accuracy !== null) {
-      if (typeof accuracy !== "number" || !Number.isFinite(accuracy) || accuracy < 0) {
-        return { valid: false, message: "Location accuracy must be a non-negative finite number" };
+      if (
+        typeof accuracy !== "number" ||
+        !Number.isFinite(accuracy) ||
+        accuracy < 0
+      ) {
+        return {
+          valid: false,
+          message: "Location accuracy must be a non-negative finite number",
+        };
       }
       cleanAccuracy = accuracy;
     }
 
     let cleanHeading = null;
     if (heading !== undefined && heading !== null) {
-      if (typeof heading !== "number" || !Number.isFinite(heading) || heading < 0 || heading > 360) {
-        return { valid: false, message: "Location heading must be between 0 and 360" };
+      if (
+        typeof heading !== "number" ||
+        !Number.isFinite(heading) ||
+        heading < 0 ||
+        heading > 360
+      ) {
+        return {
+          valid: false,
+          message: "Location heading must be between 0 and 360",
+        };
       }
       cleanHeading = heading;
     }
@@ -389,7 +459,10 @@ io.on("connection", (socket) => {
     let cleanSpeed = null;
     if (speed !== undefined && speed !== null) {
       if (typeof speed !== "number" || !Number.isFinite(speed) || speed < 0) {
-        return { valid: false, message: "Location speed must be a non-negative finite number" };
+        return {
+          valid: false,
+          message: "Location speed must be a non-negative finite number",
+        };
       }
       cleanSpeed = speed;
     }
@@ -475,16 +548,31 @@ io.on("connection", (socket) => {
       fileSize: messageData?.fileSize ?? null,
       mimeType: messageData?.mimeType || null,
       hasLocation: Boolean(messageData?.location),
-      clientTempId: messageData?.clientTempId || messageData?.id || messageData?._id,
+      clientTempId:
+        messageData?.clientTempId || messageData?.id || messageData?._id,
     });
 
-    const allowedTypes = new Set(["text", "image", "file", "audio", "video_note", "location"]);
-    const mediaRequiredTypes = new Set(["image", "file", "audio", "video_note"]);
+    const allowedTypes = new Set([
+      "text",
+      "image",
+      "file",
+      "audio",
+      "video_note",
+      "location",
+    ]);
+    const mediaRequiredTypes = new Set([
+      "image",
+      "file",
+      "audio",
+      "video_note",
+    ]);
     const messageType = allowedTypes.has(messageData?.messageType)
       ? messageData.messageType
       : "text";
     const text = messageData?.text ? String(messageData.text).trim() : "";
-    const mediaUrl = messageData?.mediaUrl ? String(messageData.mediaUrl).trim() : null;
+    const mediaUrl = messageData?.mediaUrl
+      ? String(messageData.mediaUrl).trim()
+      : null;
     const isVideoPayload =
       messageType === "file" &&
       ((typeof messageData?.mimeType === "string" &&
@@ -494,9 +582,12 @@ io.on("connection", (socket) => {
     const isViewOnce =
       Boolean(messageData?.isViewOnce) &&
       (messageType === "image" || isVideoPayload);
-    const groupId = messageData?.groupId ? String(messageData.groupId).trim() : null;
+    const groupId = messageData?.groupId
+      ? String(messageData.groupId).trim()
+      : null;
     const receiverId = messageData?.receiverId || messageData?.recipientId;
-    const rawClientTempId = messageData?.clientTempId || messageData?.id || messageData?._id;
+    const rawClientTempId =
+      messageData?.clientTempId || messageData?.id || messageData?._id;
     const clientTempId =
       typeof rawClientTempId === "string" && rawClientTempId.trim()
         ? rawClientTempId.trim().slice(0, 120)
@@ -506,14 +597,24 @@ io.on("connection", (socket) => {
 
     // 1. Validate required fields
     if (messageType === "text" && !text) {
-      console.warn(`[SOCKET] ⚠️ Message rejected from ${userId}: text is empty`);
-      socket.emit("message_error", { message: "Message text cannot be empty", clientTempId });
+      console.warn(
+        `[SOCKET] ⚠️ Message rejected from ${userId}: text is empty`,
+      );
+      socket.emit("message_error", {
+        message: "Message text cannot be empty",
+        clientTempId,
+      });
       return;
     }
 
     if (mediaRequiredTypes.has(messageType) && !mediaUrl) {
-      console.warn(`[SOCKET] ⚠️ Media message rejected from ${userId}: mediaUrl is missing`);
-      socket.emit("message_error", { message: "Media URL is required for media messages", clientTempId });
+      console.warn(
+        `[SOCKET] ⚠️ Media message rejected from ${userId}: mediaUrl is missing`,
+      );
+      socket.emit("message_error", {
+        message: "Media URL is required for media messages",
+        clientTempId,
+      });
       return;
     }
 
@@ -521,43 +622,71 @@ io.on("connection", (socket) => {
     if (messageType === "location") {
       const locationValidation = validateLocationPayload(messageData?.location);
       if (!locationValidation.valid) {
-        console.warn(`[SOCKET] ⚠️ Location message rejected from ${userId}: ${locationValidation.message}`);
-        socket.emit("message_error", { message: locationValidation.message, clientTempId });
+        console.warn(
+          `[SOCKET] ⚠️ Location message rejected from ${userId}: ${locationValidation.message}`,
+        );
+        socket.emit("message_error", {
+          message: locationValidation.message,
+          clientTempId,
+        });
         return;
       }
       validatedLocation = locationValidation.value;
     }
 
     if (!groupId && !receiverId) {
-      console.warn(`[SOCKET] ⚠️ Message rejected from ${userId}: Missing receiverId or groupId`);
-      socket.emit("message_error", { message: "receiverId or groupId is required", clientTempId });
+      console.warn(
+        `[SOCKET] ⚠️ Message rejected from ${userId}: Missing receiverId or groupId`,
+      );
+      socket.emit("message_error", {
+        message: "receiverId or groupId is required",
+        clientTempId,
+      });
       return;
     }
 
     // Validate ID format
     if (!mongoose.Types.ObjectId.isValid(socket.userId)) {
-      socket.emit("message_error", { message: "Invalid sender ID format", clientTempId });
+      socket.emit("message_error", {
+        message: "Invalid sender ID format",
+        clientTempId,
+      });
       return;
     }
     if (groupId && !mongoose.Types.ObjectId.isValid(groupId)) {
-      socket.emit("message_error", { message: "Invalid group ID format", clientTempId });
+      socket.emit("message_error", {
+        message: "Invalid group ID format",
+        clientTempId,
+      });
       return;
     }
     if (!groupId && !mongoose.Types.ObjectId.isValid(receiverId)) {
-      console.warn(`[SOCKET] ⚠️ Message rejected: Invalid ObjectId format (sender: ${socket.userId}, receiver: ${receiverId})`);
-      socket.emit("message_error", { message: "Invalid user ID format", clientTempId });
+      console.warn(
+        `[SOCKET] ⚠️ Message rejected: Invalid ObjectId format (sender: ${socket.userId}, receiver: ${receiverId})`,
+      );
+      socket.emit("message_error", {
+        message: "Invalid user ID format",
+        clientTempId,
+      });
       return;
     }
 
     let replyToPayload = null;
-    if (messageData?.replyTo?.messageId && mongoose.Types.ObjectId.isValid(messageData.replyTo.messageId)) {
+    if (
+      messageData?.replyTo?.messageId &&
+      mongoose.Types.ObjectId.isValid(messageData.replyTo.messageId)
+    ) {
       replyToPayload = {
         messageId: messageData.replyTo.messageId,
         senderId: mongoose.Types.ObjectId.isValid(messageData.replyTo.senderId)
           ? messageData.replyTo.senderId
           : undefined,
-        senderName: messageData.replyTo.senderName ? String(messageData.replyTo.senderName).slice(0, 120) : "",
-        text: messageData.replyTo.text ? String(messageData.replyTo.text).slice(0, 500) : "",
+        senderName: messageData.replyTo.senderName
+          ? String(messageData.replyTo.senderName).slice(0, 120)
+          : "",
+        text: messageData.replyTo.text
+          ? String(messageData.replyTo.text).slice(0, 500)
+          : "",
         messageType: allowedTypes.has(messageData.replyTo.messageType)
           ? messageData.replyTo.messageType
           : "text",
@@ -566,8 +695,8 @@ io.on("connection", (socket) => {
 
     const cleanWaveform = Array.isArray(messageData?.waveform)
       ? messageData.waveform
-        .slice(0, 60)
-        .map((v) => Math.max(0.05, Math.min(1, Number(v) || 0.1)))
+          .slice(0, 60)
+          .map((v) => Math.max(0.05, Math.min(1, Number(v) || 0.1)))
       : undefined;
 
     try {
@@ -590,11 +719,14 @@ io.on("connection", (socket) => {
       if (groupId) {
         const group = await GroupModel.findById(groupId).lean();
         if (!group) {
-          socket.emit("message_error", { message: "Group not found", clientTempId });
+          socket.emit("message_error", {
+            message: "Group not found",
+            clientTempId,
+          });
           return;
         }
         const memberEntry = (group.members || []).find(
-          (m) => String(m.userId) === String(socket.userId)
+          (m) => String(m.userId) === String(socket.userId),
         );
         if (!memberEntry) {
           socket.emit("message_error", {
@@ -611,8 +743,11 @@ io.on("connection", (socket) => {
           return;
         }
 
-        const now = messageData?.createdAt ? new Date(messageData.createdAt) : new Date();
-        const groupDisappearingDuration = Number(group.disappearingDuration) || 0;
+        const now = messageData?.createdAt
+          ? new Date(messageData.createdAt)
+          : new Date();
+        const groupDisappearingDuration =
+          Number(group.disappearingDuration) || 0;
         const groupExpiresAt =
           groupDisappearingDuration > 0
             ? new Date(now.getTime() + groupDisappearingDuration * 1000)
@@ -625,11 +760,24 @@ io.on("connection", (socket) => {
           messageType,
           clientTempId,
           mediaUrl,
-          fileName: messageData?.fileName ? String(messageData.fileName).slice(0, 255) : null,
-          fileSize: typeof messageData?.fileSize === "number" ? messageData.fileSize : null,
-          mimeType: messageData?.mimeType ? String(messageData.mimeType).slice(0, 120) : null,
-          audioDuration: typeof messageData?.audioDuration === "number" ? messageData.audioDuration : null,
-          videoDuration: typeof messageData?.videoDuration === "number" ? messageData.videoDuration : null,
+          fileName: messageData?.fileName
+            ? String(messageData.fileName).slice(0, 255)
+            : null,
+          fileSize:
+            typeof messageData?.fileSize === "number"
+              ? messageData.fileSize
+              : null,
+          mimeType: messageData?.mimeType
+            ? String(messageData.mimeType).slice(0, 120)
+            : null,
+          audioDuration:
+            typeof messageData?.audioDuration === "number"
+              ? messageData.audioDuration
+              : null,
+          videoDuration:
+            typeof messageData?.videoDuration === "number"
+              ? messageData.videoDuration
+              : null,
           waveform: cleanWaveform,
           location: validatedLocation,
           replyTo: replyToPayload,
@@ -645,18 +793,19 @@ io.on("connection", (socket) => {
         const savedGroupMsg = await newGroupMsg.save();
         await GroupModel.updateOne(
           { _id: groupId },
-          { $set: { lastMessageAt: savedGroupMsg.createdAt } }
+          { $set: { lastMessageAt: savedGroupMsg.createdAt } },
         );
 
         const senderProfile = await UserModel.findById(
           socket.userId,
-          "fullName name userId email avatarUrl about"
+          "fullName name userId email avatarUrl about",
         ).lean();
 
         const senderGroupPayload = formatMessagePayload(savedGroupMsg, {
           clientTempId: clientTempId ? String(clientTempId) : undefined,
           viewerUserId: socket.userId,
-          senderName: senderProfile?.fullName || senderProfile?.name || "Member",
+          senderName:
+            senderProfile?.fullName || senderProfile?.name || "Member",
           senderAvatar: senderProfile?.avatarUrl || null,
           senderHandle: senderProfile?.userId || "",
           groupName: group.name,
@@ -665,7 +814,8 @@ io.on("connection", (socket) => {
 
         const groupPayload = formatMessagePayload(savedGroupMsg, {
           clientTempId: clientTempId ? String(clientTempId) : undefined,
-          senderName: senderProfile?.fullName || senderProfile?.name || "Member",
+          senderName:
+            senderProfile?.fullName || senderProfile?.name || "Member",
           senderAvatar: senderProfile?.avatarUrl || null,
           senderHandle: senderProfile?.userId || "",
           groupName: group.name,
@@ -673,7 +823,9 @@ io.on("connection", (socket) => {
         });
 
         socket.emit("message_sent", senderGroupPayload);
-        socket.to(getGroupRoomName(groupId)).emit("receive_message", groupPayload);
+        socket
+          .to(getGroupRoomName(groupId))
+          .emit("receive_message", groupPayload);
 
         // Push notifications for offline or stale-socket group members
         const recipientIds = (group.members || [])
@@ -681,7 +833,8 @@ io.on("connection", (socket) => {
           .filter((uid) => uid !== String(socket.userId));
 
         for (const memberUid of recipientIds) {
-          const memberRoomSize = io.sockets.adapter.rooms.get(memberUid)?.size || 0;
+          const memberRoomSize =
+            io.sockets.adapter.rooms.get(memberUid)?.size || 0;
           if (memberRoomSize === 0) {
             sendGroupMessagePushNotification({
               senderId: socket.userId,
@@ -690,13 +843,18 @@ io.on("connection", (socket) => {
               messagePayload: groupPayload,
               savedMessage: savedGroupMsg,
               sender: senderProfile,
-            }).catch(() => { });
+            }).catch(() => {});
           } else {
             const fallbackTimer = setTimeout(async () => {
               try {
-                const latest = await MessageModel.findById(savedGroupMsg._id, "deliveredTo").lean();
+                const latest = await MessageModel.findById(
+                  savedGroupMsg._id,
+                  "deliveredTo",
+                ).lean();
                 const hasDelivered = Boolean(
-                  latest?.deliveredTo?.some((d) => String(d.userId) === memberUid)
+                  latest?.deliveredTo?.some(
+                    (d) => String(d.userId) === memberUid,
+                  ),
                 );
                 if (!hasDelivered) {
                   await sendGroupMessagePushNotification({
@@ -723,7 +881,10 @@ io.on("connection", (socket) => {
       // Verify direct chat receiver exists before persisting
       const receiverExists = await UserModel.exists({ _id: receiverId });
       if (!receiverExists) {
-        socket.emit("message_error", { message: "Receiver not found", clientTempId });
+        socket.emit("message_error", {
+          message: "Receiver not found",
+          clientTempId,
+        });
         return;
       }
 
@@ -731,7 +892,7 @@ io.on("connection", (socket) => {
       const blockStatus = await checkBlockStatus(socket.userId, receiverId);
       if (blockStatus.isBlocked) {
         console.warn(
-          `[SOCKET BLOCK] 🚫 Blocked message from ${socket.userId} to ${receiverId} (type=${messageType}, blockedByMe=${blockStatus.blockedByMe})`
+          `[SOCKET BLOCK] 🚫 Blocked message from ${socket.userId} to ${receiverId} (type=${messageType}, blockedByMe=${blockStatus.blockedByMe})`,
         );
         socket.emit("message_error", {
           message: blockStatus.blockedByMe
@@ -746,12 +907,18 @@ io.on("connection", (socket) => {
       }
 
       // 2. Save direct message to MongoDB with status "sent"
-      const createdAt = messageData?.createdAt ? new Date(messageData.createdAt) : new Date();
+      const createdAt = messageData?.createdAt
+        ? new Date(messageData.createdAt)
+        : new Date();
       const conversationKey = getConversationKey(socket.userId, receiverId);
       const chatSetting = conversationKey
-        ? await ChatSettingModel.findOne({ conversationKey }, "disappearingDuration").lean()
+        ? await ChatSettingModel.findOne(
+            { conversationKey },
+            "disappearingDuration",
+          ).lean()
         : null;
-      const directDisappearingDuration = Number(chatSetting?.disappearingDuration) || 0;
+      const directDisappearingDuration =
+        Number(chatSetting?.disappearingDuration) || 0;
       const directExpiresAt =
         directDisappearingDuration > 0
           ? new Date(createdAt.getTime() + directDisappearingDuration * 1000)
@@ -764,11 +931,24 @@ io.on("connection", (socket) => {
         messageType,
         clientTempId,
         mediaUrl,
-        fileName: messageData?.fileName ? String(messageData.fileName).slice(0, 255) : null,
-        fileSize: typeof messageData?.fileSize === "number" ? messageData.fileSize : null,
-        mimeType: messageData?.mimeType ? String(messageData.mimeType).slice(0, 120) : null,
-        audioDuration: typeof messageData?.audioDuration === "number" ? messageData.audioDuration : null,
-        videoDuration: typeof messageData?.videoDuration === "number" ? messageData.videoDuration : null,
+        fileName: messageData?.fileName
+          ? String(messageData.fileName).slice(0, 255)
+          : null,
+        fileSize:
+          typeof messageData?.fileSize === "number"
+            ? messageData.fileSize
+            : null,
+        mimeType: messageData?.mimeType
+          ? String(messageData.mimeType).slice(0, 120)
+          : null,
+        audioDuration:
+          typeof messageData?.audioDuration === "number"
+            ? messageData.audioDuration
+            : null,
+        videoDuration:
+          typeof messageData?.videoDuration === "number"
+            ? messageData.videoDuration
+            : null,
         waveform: cleanWaveform,
         location: validatedLocation,
         replyTo: replyToPayload,
@@ -782,7 +962,7 @@ io.on("connection", (socket) => {
 
       const savedMessage = await newMessage.save();
       console.log(
-        `[TICK] ✓ Message saved status="sent": id=${savedMessage._id}, clientTempId=${clientTempId || "none"}, sender=${socket.userId}, receiver=${receiverId}`
+        `[TICK] ✓ Message saved status="sent": id=${savedMessage._id}, clientTempId=${clientTempId || "none"}, sender=${socket.userId}, receiver=${receiverId}`,
       );
 
       // 3. Prepare payload for real-time delivery
@@ -802,7 +982,7 @@ io.on("connection", (socket) => {
       if (messagePayload.receiverId !== socket.userId) {
         senderProfile = await UserModel.findById(
           socket.userId,
-          "fullName userId email avatarUrl about"
+          "fullName userId email avatarUrl about",
         ).lean();
 
         if (senderProfile) {
@@ -815,18 +995,23 @@ io.on("connection", (socket) => {
 
         const receiverSocketCount =
           io.sockets.adapter.rooms.get(messagePayload.receiverId)?.size || 0;
-        io.to(messagePayload.receiverId).emit("receive_message", messagePayload);
+        io.to(messagePayload.receiverId).emit(
+          "receive_message",
+          messagePayload,
+        );
         console.log(
-          `[MEDIA DELIVERY] Emitted message=${messagePayload._id} type=${messagePayload.messageType} receiver=${messagePayload.receiverId} receiverSockets=${receiverSocketCount} mediaUrl=${messagePayload.mediaUrl || "none"} fileName=${messagePayload.fileName || "none"} mimeType=${messagePayload.mimeType || "none"}`
+          `[MEDIA DELIVERY] Emitted message=${messagePayload._id} type=${messagePayload.messageType} receiver=${messagePayload.receiverId} receiverSockets=${receiverSocketCount} mediaUrl=${messagePayload.mediaUrl || "none"} fileName=${messagePayload.fileName || "none"} mimeType=${messagePayload.mimeType || "none"}`,
         );
       }
 
       // Log delivery status & send push notification if receiver is offline/backgrounded
-      const receiverRoom = io.sockets.adapter.rooms.get(messagePayload.receiverId);
+      const receiverRoom = io.sockets.adapter.rooms.get(
+        messagePayload.receiverId,
+      );
       const activeCount = receiverRoom ? receiverRoom.size : 0;
       if (activeCount > 0) {
         console.log(
-          `[SOCKET] ✉️ Delivered to room "${messagePayload.receiverId}" (${activeCount} active socket(s))`
+          `[SOCKET] ✉️ Delivered to room "${messagePayload.receiverId}" (${activeCount} active socket(s))`,
         );
         // Fallback for killed/backgrounded apps whose TCP socket has not yet timed out:
         // if receiver does not acknowledge delivery within 2.5s, dispatch remote push.
@@ -838,7 +1023,7 @@ io.on("connection", (socket) => {
                 .lean();
               if (latest && latest.status === "sent") {
                 console.log(
-                  `[PUSH] ⏱️ Message ${savedMessage._id} still "sent" after 2500ms (stale/killed socket suspected for receiver=${messagePayload.receiverId}); dispatching push fallback`
+                  `[PUSH] ⏱️ Message ${savedMessage._id} still "sent" after 2500ms (stale/killed socket suspected for receiver=${messagePayload.receiverId}); dispatching push fallback`,
                 );
                 await sendMessagePushNotification({
                   senderId: socket.userId,
@@ -851,7 +1036,7 @@ io.on("connection", (socket) => {
             } catch (fallbackErr) {
               console.error(
                 `[PUSH] ❌ Undelivered fallback check failed for message ${savedMessage._id}:`,
-                fallbackErr.message
+                fallbackErr.message,
               );
             }
           }, 2500);
@@ -861,7 +1046,7 @@ io.on("connection", (socket) => {
         }
       } else {
         console.log(
-          `[SOCKET] ℹ️ Receiver "${messagePayload.receiverId}" is offline; message saved safely in MongoDB as "sent"`
+          `[SOCKET] ℹ️ Receiver "${messagePayload.receiverId}" is offline; message saved safely in MongoDB as "sent"`,
         );
         if (messagePayload.receiverId !== socket.userId) {
           sendMessagePushNotification({
@@ -871,13 +1056,19 @@ io.on("connection", (socket) => {
             savedMessage,
             sender: senderProfile,
           }).catch((pushErr) => {
-            console.error("[PUSH] ❌ Offline message push failed:", pushErr?.message || pushErr);
+            console.error(
+              "[PUSH] ❌ Offline message push failed:",
+              pushErr?.message || pushErr,
+            );
           });
         }
       }
     } catch (dbError) {
       // 5. Handle database errors properly: do NOT deliver message if MongoDB saving fails
-      console.error(`[SOCKET DB] ❌ Failed to save message to MongoDB:`, dbError.message);
+      console.error(
+        `[SOCKET DB] ❌ Failed to save message to MongoDB:`,
+        dbError.message,
+      );
       socket.emit("message_error", {
         message: "Failed to save message to database",
         error: dbError.message,
@@ -925,12 +1116,19 @@ io.on("connection", (socket) => {
 
     try {
       const msg = await MessageModel.findById(messageId);
-      if (!msg || msg.isDeletedForEveryone || msg.messageType !== "location" || !msg.location?.isLive) {
+      if (
+        !msg ||
+        msg.isDeletedForEveryone ||
+        msg.messageType !== "location" ||
+        !msg.location?.isLive
+      ) {
         return;
       }
 
       if (String(msg.senderId) !== String(socket.userId)) {
-        socket.emit("message_error", { message: "Not authorized to update this live location" });
+        socket.emit("message_error", {
+          message: "Not authorized to update this live location",
+        });
         return;
       }
 
@@ -947,7 +1145,10 @@ io.on("connection", (socket) => {
       }
 
       const now = new Date();
-      if (msg.location.expiresAt && new Date(msg.location.expiresAt).getTime() <= now.getTime()) {
+      if (
+        msg.location.expiresAt &&
+        new Date(msg.location.expiresAt).getTime() <= now.getTime()
+      ) {
         msg.location.isStopped = true;
         msg.location.stoppedAt = msg.location.expiresAt;
         await msg.save();
@@ -969,7 +1170,10 @@ io.on("connection", (socket) => {
       await msg.save();
       emitLiveLocationEvent("live_location:updated", msg);
     } catch (err) {
-      console.error("[SOCKET DB] ❌ Error updating live location:", err.message);
+      console.error(
+        "[SOCKET DB] ❌ Error updating live location:",
+        err.message,
+      );
     }
   });
 
@@ -982,12 +1186,19 @@ io.on("connection", (socket) => {
 
     try {
       const msg = await MessageModel.findById(messageId);
-      if (!msg || msg.isDeletedForEveryone || msg.messageType !== "location" || !msg.location?.isLive) {
+      if (
+        !msg ||
+        msg.isDeletedForEveryone ||
+        msg.messageType !== "location" ||
+        !msg.location?.isLive
+      ) {
         return;
       }
 
       if (String(msg.senderId) !== String(socket.userId)) {
-        socket.emit("message_error", { message: "Not authorized to stop this live location" });
+        socket.emit("message_error", {
+          message: "Not authorized to stop this live location",
+        });
         return;
       }
 
@@ -999,7 +1210,10 @@ io.on("connection", (socket) => {
 
       emitLiveLocationEvent("live_location:stopped", msg);
     } catch (err) {
-      console.error("[SOCKET DB] ❌ Error stopping live location:", err.message);
+      console.error(
+        "[SOCKET DB] ❌ Error stopping live location:",
+        err.message,
+      );
       socket.emit("message_error", { message: "Failed to stop live location" });
     }
   });
@@ -1019,7 +1233,10 @@ io.on("connection", (socket) => {
       }
     } catch (err) {
       console.error("[SOCKET DB] ❌ Error deleting message:", err.message);
-      socket.emit("message_error", { message: "Failed to delete message", error: err.message });
+      socket.emit("message_error", {
+        message: "Failed to delete message",
+        error: err.message,
+      });
     }
   });
 
@@ -1038,7 +1255,10 @@ io.on("connection", (socket) => {
       }
     } catch (err) {
       console.error("[SOCKET DB] ❌ Error editing message:", err.message);
-      socket.emit("message_error", { message: "Failed to edit message", error: err.message });
+      socket.emit("message_error", {
+        message: "Failed to edit message",
+        error: err.message,
+      });
     }
   });
 
@@ -1058,8 +1278,15 @@ io.on("connection", (socket) => {
         ack(result);
       }
     } catch (err) {
-      console.error("[SOCKET DB] ❌ Error opening view-once media:", err.message);
-      const errPayload = { success: false, message: "Failed to open view-once media", error: err.message };
+      console.error(
+        "[SOCKET DB] ❌ Error opening view-once media:",
+        err.message,
+      );
+      const errPayload = {
+        success: false,
+        message: "Failed to open view-once media",
+        error: err.message,
+      };
       socket.emit("message_error", errPayload);
       if (typeof ack === "function") {
         ack(errPayload);
@@ -1082,7 +1309,10 @@ io.on("connection", (socket) => {
       }
     } catch (err) {
       console.error("[SOCKET DB] ❌ Error reacting to message:", err.message);
-      socket.emit("message_error", { message: "Failed to update reaction", error: err.message });
+      socket.emit("message_error", {
+        message: "Failed to update reaction",
+        error: err.message,
+      });
     }
   });
 
@@ -1133,19 +1363,24 @@ io.on("connection", (socket) => {
         if (!isMember) return;
 
         const alreadyDelivered = (message.deliveredTo || []).some(
-          (d) => String(d.userId) === String(socket.userId)
+          (d) => String(d.userId) === String(socket.userId),
         );
         if (!alreadyDelivered) {
           await MessageModel.updateOne(
             { _id: message._id, "deliveredTo.userId": { $ne: socket.userId } },
-            { $push: { deliveredTo: { userId: socket.userId, at: new Date() } } }
+            {
+              $push: { deliveredTo: { userId: socket.userId, at: new Date() } },
+            },
           );
         }
 
-        if (message.status === "sent" && String(message.senderId) !== String(socket.userId)) {
+        if (
+          message.status === "sent" &&
+          String(message.senderId) !== String(socket.userId)
+        ) {
           await MessageModel.updateOne(
             { _id: message._id, status: "sent" },
-            { $set: { status: "delivered" } }
+            { $set: { status: "delivered" } },
           );
           io.to(message.senderId.toString()).emit("message_status_update", {
             messageId: message._id.toString(),
@@ -1165,9 +1400,10 @@ io.on("connection", (socket) => {
         message.status = "delivered";
         await message.save();
         const senderIdStr = message.senderId.toString();
-        const senderSockets = io.sockets.adapter.rooms.get(senderIdStr)?.size || 0;
+        const senderSockets =
+          io.sockets.adapter.rooms.get(senderIdStr)?.size || 0;
         console.log(
-          `[TICK] ✓✓ Message ${messageId} marked "delivered" (sender=${senderIdStr}, receiver=${socket.userId}, senderSockets=${senderSockets})`
+          `[TICK] ✓✓ Message ${messageId} marked "delivered" (sender=${senderIdStr}, receiver=${socket.userId}, senderSockets=${senderSockets})`,
         );
 
         // Notify sender in their private room (Requirement 7)
@@ -1179,11 +1415,14 @@ io.on("connection", (socket) => {
         });
       } else {
         console.log(
-          `[TICK] ℹ️ Ignored "message_delivered" for ${messageId}: already status="${message.status}"`
+          `[TICK] ℹ️ Ignored "message_delivered" for ${messageId}: already status="${message.status}"`,
         );
       }
     } catch (err) {
-      console.error("[SOCKET DB] ❌ Error marking message delivered:", err.message);
+      console.error(
+        "[SOCKET DB] ❌ Error marking message delivered:",
+        err.message,
+      );
     }
   });
 
@@ -1195,7 +1434,10 @@ io.on("connection", (socket) => {
 
     try {
       const group = await GroupModel.findById(groupId, "members").lean();
-      if (!group || !group.members.some((m) => String(m.userId) === String(socket.userId))) {
+      if (
+        !group ||
+        !group.members.some((m) => String(m.userId) === String(socket.userId))
+      ) {
         return;
       }
 
@@ -1205,11 +1447,17 @@ io.on("connection", (socket) => {
         senderId: { $ne: currentObjId },
         "seenBy.userId": { $ne: currentObjId },
       };
-      if (specificMessageId && mongoose.Types.ObjectId.isValid(specificMessageId)) {
+      if (
+        specificMessageId &&
+        mongoose.Types.ObjectId.isValid(specificMessageId)
+      ) {
         query._id = specificMessageId;
       }
 
-      const unreadDocs = await MessageModel.find(query, "_id senderId seenBy").lean();
+      const unreadDocs = await MessageModel.find(
+        query,
+        "_id senderId seenBy",
+      ).lean();
       if (unreadDocs.length === 0) return;
 
       const now = new Date();
@@ -1217,17 +1465,22 @@ io.on("connection", (socket) => {
       await Promise.all([
         MessageModel.updateMany(
           { _id: { $in: unreadIds }, "seenBy.userId": { $ne: currentObjId } },
-          { $push: { seenBy: { userId: currentObjId, at: now } } }
+          { $push: { seenBy: { userId: currentObjId, at: now } } },
         ),
         MessageModel.updateMany(
-          { _id: { $in: unreadIds }, "deliveredTo.userId": { $ne: currentObjId } },
-          { $push: { deliveredTo: { userId: currentObjId, at: now } } }
+          {
+            _id: { $in: unreadIds },
+            "deliveredTo.userId": { $ne: currentObjId },
+          },
+          { $push: { deliveredTo: { userId: currentObjId, at: now } } },
         ),
       ]);
 
       const totalMembers = group.members.length;
       const fullySeenDocs = unreadDocs.filter((doc) => {
-        const seenSet = new Set((doc.seenBy || []).map((s) => String(s.userId)));
+        const seenSet = new Set(
+          (doc.seenBy || []).map((s) => String(s.userId)),
+        );
         seenSet.add(String(socket.userId));
         return seenSet.size >= Math.max(1, totalMembers - 1);
       });
@@ -1235,7 +1488,7 @@ io.on("connection", (socket) => {
       if (fullySeenDocs.length > 0) {
         await MessageModel.updateMany(
           { _id: { $in: fullySeenDocs.map((d) => d._id) } },
-          { $set: { status: "seen" } }
+          { $set: { status: "seen" } },
         );
 
         const bySender = new Map();
@@ -1262,7 +1515,10 @@ io.on("connection", (socket) => {
         fullySeenIds: fullySeenDocs.map((d) => d._id.toString()),
       });
     } catch (err) {
-      console.error("[SOCKET DB] ❌ Error marking group messages seen:", err.message);
+      console.error(
+        "[SOCKET DB] ❌ Error marking group messages seen:",
+        err.message,
+      );
     }
   });
 
@@ -1278,7 +1534,10 @@ io.on("connection", (socket) => {
         status: { $ne: "seen" },
       };
 
-      if (specificMessageId && mongoose.Types.ObjectId.isValid(specificMessageId)) {
+      if (
+        specificMessageId &&
+        mongoose.Types.ObjectId.isValid(specificMessageId)
+      ) {
         query._id = specificMessageId;
       } else if (contactId && mongoose.Types.ObjectId.isValid(contactId)) {
         query.senderId = contactId;
@@ -1289,16 +1548,21 @@ io.on("connection", (socket) => {
       const unreadMessages = await MessageModel.find(query);
       if (unreadMessages.length === 0) {
         console.log(
-          `[TICK] ℹ️ mark_messages_seen: no unread messages for receiver=${socket.userId}, contact=${contactId || "n/a"}`
+          `[TICK] ℹ️ mark_messages_seen: no unread messages for receiver=${socket.userId}, contact=${contactId || "n/a"}`,
         );
         return;
       }
 
       const messageIds = unreadMessages.map((m) => m._id.toString());
-      const senderIds = [...new Set(unreadMessages.map((m) => m.senderId.toString()))];
+      const senderIds = [
+        ...new Set(unreadMessages.map((m) => m.senderId.toString())),
+      ];
 
       // Respect receiver's read receipts privacy setting before updating & notifying senders
-      const reader = await UserModel.findById(socket.userId, "showReadReceipts").lean();
+      const reader = await UserModel.findById(
+        socket.userId,
+        "showReadReceipts",
+      ).lean();
       const showReadReceipts = reader?.showReadReceipts !== false;
 
       await MessageModel.updateMany(
@@ -1308,10 +1572,10 @@ io.on("connection", (socket) => {
             status: "seen",
             readReceiptSuppressed: !showReadReceipts,
           },
-        }
+        },
       );
       console.log(
-        `[TICK] 👁️ Marked ${messageIds.length} message(s) as "seen" (receiver=${socket.userId}, showReadReceipts=${showReadReceipts}, senders=${senderIds.join(",")})`
+        `[TICK] 👁️ Marked ${messageIds.length} message(s) as "seen" (receiver=${socket.userId}, showReadReceipts=${showReadReceipts}, senders=${senderIds.join(",")})`,
       );
 
       if (showReadReceipts) {
@@ -1325,7 +1589,7 @@ io.on("connection", (socket) => {
             status: "seen",
           });
           console.log(
-            `[TICK] 🔵 Emitted "messages_seen" to sender=${sId} (sockets=${senderSockets}, count=${messageIds.length})`
+            `[TICK] 🔵 Emitted "messages_seen" to sender=${sId} (sockets=${senderSockets}, count=${messageIds.length})`,
           );
         }
       }
@@ -1336,7 +1600,9 @@ io.on("connection", (socket) => {
 
   // Handle typing indicator start/stop (supports both typing_start/typing_stop and typing)
   const relayLegacyTyping = async (data, isTyping) => {
-    const senderProfile = await getCachedUserProfile(socket.userId).catch(() => null);
+    const senderProfile = await getCachedUserProfile(socket.userId).catch(
+      () => null,
+    );
     const senderName = senderProfile?.fullName || userName;
     const avatarUrl = senderProfile?.avatarUrl || null;
 
@@ -1372,7 +1638,8 @@ io.on("connection", (socket) => {
   socket.on("typing_start", (data) => relayLegacyTyping(data, true));
   socket.on("typing_stop", (data) => relayLegacyTyping(data, false));
   socket.on("typing", (data) => {
-    const nextTyping = data?.isTyping !== undefined ? Boolean(data.isTyping) : true;
+    const nextTyping =
+      data?.isTyping !== undefined ? Boolean(data.isTyping) : true;
     return relayLegacyTyping(data, nextTyping);
   });
 
@@ -1384,7 +1651,7 @@ io.on("connection", (socket) => {
       const result = await actionFn();
       if (!result.success) {
         console.warn(
-          `[CALL SOCKET] ⚠️ Action failed for user=${socket.userId} (socket=${socket.id}): status=${result.statusCode || 400}, reason=${result.reason || "none"}, callId=${result.callId || payload?.callId || "none"}, message=${result.message || errorEventMessage}`
+          `[CALL SOCKET] ⚠️ Action failed for user=${socket.userId} (socket=${socket.id}): status=${result.statusCode || 400}, reason=${result.reason || "none"}, callId=${result.callId || payload?.callId || "none"}, message=${result.message || errorEventMessage}`,
         );
         socket.emit("call:error", {
           message: result.message || errorEventMessage,
@@ -1395,7 +1662,11 @@ io.on("connection", (socket) => {
       if (typeof ack === "function") ack(result);
     } catch (err) {
       console.error(`[CALL SOCKET] ❌ ${errorEventMessage}:`, err.message);
-      const errRes = { success: false, message: errorEventMessage, error: err.message };
+      const errRes = {
+        success: false,
+        message: errorEventMessage,
+        error: err.message,
+      };
       socket.emit("call:error", errRes);
       if (typeof ack === "function") ack(errRes);
     }
@@ -1405,7 +1676,7 @@ io.on("connection", (socket) => {
     const targetId = data?.receiverId || data?.toUserId;
     const groupId = data?.groupId;
     console.log(
-      `[CALL SOCKET] 📞 Received "call:initiate" from ${socket.userId} (socket=${socket.id}) -> ${groupId ? `group=${groupId}` : `receiver=${targetId}`}, type=${data?.callType}`
+      `[CALL SOCKET] 📞 Received "call:initiate" from ${socket.userId} (socket=${socket.id}) -> ${groupId ? `group=${groupId}` : `receiver=${targetId}`}, type=${data?.callType}`,
     );
     runCallAction(
       () =>
@@ -1418,48 +1689,50 @@ io.on("connection", (socket) => {
         }),
       data,
       ack,
-      "Failed to initiate call"
+      "Failed to initiate call",
     );
   });
 
   socket.on("call:accept", (data, ack) => {
     console.log(
-      `[CALL SOCKET] 🤝 Received "call:accept" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`
+      `[CALL SOCKET] 🤝 Received "call:accept" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`,
     );
     runCallAction(
       () => acceptCall({ callId: data?.callId, userId: socket.userId, io }),
       data,
       ack,
-      "Failed to accept call"
+      "Failed to accept call",
     );
   });
 
   socket.on("call:reject", (data, ack) => {
     console.log(
-      `[CALL SOCKET] ❌ Received "call:reject" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`
+      `[CALL SOCKET] ❌ Received "call:reject" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`,
     );
     runCallAction(
       () => rejectCall({ callId: data?.callId, userId: socket.userId, io }),
       data,
       ack,
-      "Failed to reject call"
+      "Failed to reject call",
     );
   });
 
   socket.on("call:end", (data, ack) => {
     console.log(
-      `[CALL SOCKET] 📴 Received "call:end" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`
+      `[CALL SOCKET] 📴 Received "call:end" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`,
     );
     runCallAction(
       () => endCall({ callId: data?.callId, userId: socket.userId, io }),
       data,
       ack,
-      "Failed to end call"
+      "Failed to end call",
     );
   });
 
   socket.on("disconnect", async (reason) => {
-    console.log(`[SOCKET] 🚪 Disconnected: ${userName} (${userId}) [Socket ID: ${socket.id}] [Reason: ${reason}]`);
+    console.log(
+      `[SOCKET] 🚪 Disconnected: ${userName} (${userId}) [Socket ID: ${socket.id}] [Reason: ${reason}]`,
+    );
 
     try {
       await handlePresenceDisconnect(socket, io);
@@ -1486,11 +1759,11 @@ io.on("connection", (socket) => {
               isOnline: false,
               lastSeen: lastSeenDate,
             },
-            { new: true, select: "showLastSeen" }
+            { new: true, select: "showLastSeen" },
           );
 
           console.log(
-            `[SOCKET STATUS] 🔴 User "${userName}" (${userId}) has no remaining active sockets. Marked OFFLINE (lastSeen: ${lastSeenDate.toISOString()})`
+            `[SOCKET STATUS] 🔴 User "${userName}" (${userId}) has no remaining active sockets. Marked OFFLINE (lastSeen: ${lastSeenDate.toISOString()})`,
           );
 
           // Broadcast offline status change to non-blocked connected clients
@@ -1499,7 +1772,9 @@ io.on("connection", (socket) => {
             userId: userId,
             isOnline: false,
             lastSeen:
-              updatedUser?.showLastSeen !== false ? lastSeenDate.toISOString() : null,
+              updatedUser?.showLastSeen !== false
+                ? lastSeenDate.toISOString()
+                : null,
           };
           if (blockedPeers.size === 0) {
             io.emit("user_status_change", offlinePayload);
@@ -1511,11 +1786,14 @@ io.on("connection", (socket) => {
             }
           }
         } catch (err) {
-          console.error(`[SOCKET STATUS] ❌ Failed to update offline status for ${userId}:`, err.message);
+          console.error(
+            `[SOCKET STATUS] ❌ Failed to update offline status for ${userId}:`,
+            err.message,
+          );
         }
       } else {
         console.log(
-          `[SOCKET STATUS] 🟡 User "${userName}" (${userId}) closed socket ${socket.id}, but still has ${activeSockets.size} active connection(s). Remains ONLINE.`
+          `[SOCKET STATUS] 🟡 User "${userName}" (${userId}) closed socket ${socket.id}, but still has ${activeSockets.size} active connection(s). Remains ONLINE.`,
         );
       }
     }
@@ -1528,7 +1806,7 @@ const sweepExpiredDisappearingMessages = async () => {
     const now = new Date();
     const expiredDocs = await MessageModel.find(
       { expiresAt: { $ne: null, $lte: now } },
-      "_id senderId receiverId groupId"
+      "_id senderId receiverId groupId",
     )
       .limit(500)
       .lean();
@@ -1552,7 +1830,11 @@ const sweepExpiredDisappearingMessages = async () => {
         const rId = doc.receiverId ? doc.receiverId.toString() : "";
         const key = sId < rId ? `${sId}:${rId}` : `${rId}:${sId}`;
         if (!directBuckets.has(key)) {
-          directBuckets.set(key, { senderId: sId, receiverId: rId, messageIds: [] });
+          directBuckets.set(key, {
+            senderId: sId,
+            receiverId: rId,
+            messageIds: [],
+          });
         }
         directBuckets.get(key).messageIds.push(idStr);
       }
@@ -1574,7 +1856,9 @@ const sweepExpiredDisappearingMessages = async () => {
       }
     }
 
-    console.log(`[DISAPPEARING] ⏱️ Swept ${expiredDocs.length} expired message(s)`);
+    console.log(
+      `[DISAPPEARING] ⏱️ Swept ${expiredDocs.length} expired message(s)`,
+    );
   } catch (err) {
     console.error("[DISAPPEARING] ❌ Sweep error:", err.message);
   }
@@ -1588,17 +1872,25 @@ server.listen(PORT, async () => {
     await connection();
 
     // Reset any stale isOnline statuses from previous server run to ensure clean state
-    await UserModel.updateMany({ isOnline: true }, { isOnline: false, lastSeen: new Date() });
+    await UserModel.updateMany(
+      { isOnline: true },
+      { isOnline: false, lastSeen: new Date() },
+    );
     await CallModel.updateMany(
       { status: { $in: ["ringing", "ongoing"] } },
-      { $set: { status: "ended", endedAt: new Date() } }
+      { $set: { status: "ended", endedAt: new Date() } },
     );
     await sweepExpiredDisappearingMessages();
-    const sweepInterval = setInterval(sweepExpiredDisappearingMessages, 30 * 1000);
+    const sweepInterval = setInterval(
+      sweepExpiredDisappearingMessages,
+      30 * 1000,
+    );
     if (typeof sweepInterval.unref === "function") {
       sweepInterval.unref();
     }
-    console.log("[SERVER] ✅ Initialized: Stale online statuses reset to offline in MongoDB");
+    console.log(
+      "[SERVER] ✅ Initialized: Stale online statuses reset to offline in MongoDB",
+    );
   } catch (error) {
     console.error("MongoDB connection error on startup:", error.message);
   }
