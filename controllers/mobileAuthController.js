@@ -172,7 +172,7 @@ const validateAndBindMobileEmail = async (normalizedMobile, normalizedEmail) => 
 /**
  * 1. POST /mobile-auth/send-otp
  * Validates Full Name + Mobile Number + Email (with strict mobile+email binding),
- * creates/updates a MobileOtpSession, and dispatches a 6-digit OTP via Nodemailer.
+ * creates/updates a MobileOtpSession, and dispatches a 6-digit OTP via Brevo Email API.
  */
 const sendOtp = async (req, res) => {
   const timestamp = new Date().toLocaleTimeString();

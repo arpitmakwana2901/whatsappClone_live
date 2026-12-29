@@ -1,94 +1,49 @@
-const nodemailer = require("nodemailer");
+const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+const BREVO_TIMEOUT_MS = 15000;
 
-/**
- * Creates and returns configured Nodemailer transporter.
- * If NODE_ENV === 'test', uses built-in jsonTransport.
- * For Gmail, uses secure service: 'gmail' with connection pooling and timeouts.
- */
-const getTransporter = () => {
-  // Unit test environment
-  if (process.env.NODE_ENV === "test") {
-    return {
-      transporter: nodemailer.createTransport({ jsonTransport: true }),
-      fromAddress:
-        process.env.EMAIL_FROM ||
-        '"TAVRA" <no-reply@tavra.com>',
-      isTest: true,
-    };
+const escapeHtml = (value) => {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+};
+
+const sanitizeLogText = (text, secrets = []) => {
+  let result = String(text ?? "");
+  for (const secret of secrets) {
+    if (secret && typeof secret === "string" && secret.length >= 4) {
+      result = result.split(secret).join("[REDACTED]");
+    }
   }
-
-  const host = process.env.SMTP_HOST || "smtp.gmail.com";
-  const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS?.trim();
-
-  // If credentials are not configured, notify the developer explicitly
-  if (!user || !pass) {
-    throw new Error(
-      "SMTP_PASS or SMTP_USER is missing in backend/.env. To send real OTPs to your Gmail inbox, please set SMTP_USER and your 16-character Google App Password in backend/.env.",
-    );
-  }
-
-  const isGmail = host.includes("gmail") || user.endsWith("@gmail.com");
-
-  const transporter = isGmail
-    ? nodemailer.createTransport({
-      service: "gmail",
-      auth: { user, pass },
-      pool: true,
-      maxConnections: 3,
-      connectionTimeout: 15000,
-      greetingTimeout: 15000,
-    })
-    : nodemailer.createTransport({
-      host,
-      port: parseInt(process.env.SMTP_PORT || "465", 10),
-      secure: parseInt(process.env.SMTP_PORT || "465", 10) === 465,
-      auth: { user, pass },
-      connectionTimeout: 15000,
-      greetingTimeout: 15000,
-    });
-
-  return {
-    transporter,
-    fromAddress: process.env.EMAIL_FROM || `"TAVRA" <${user}>`,
-    isTest: false,
-  };
+  return result;
 };
 
 /**
- * Sends a real 6-digit OTP verification email to the user.
- *
- * @param {string} email - Recipient email address
- * @param {string} otp - 6-digit verification code
- * @param {string} fullName - Recipient's name
+ * Validates and returns Brevo REST API configuration from environment variables.
  */
-const sendVerificationEmail = async (email, otp, fullName = "User") => {
-  const timestamp = new Date().toLocaleTimeString();
-  console.log(
-    `[EMAIL SERVICE] [${timestamp}] 📧 Preparing verification email for: ${email}`,
-  );
+const getBrevoConfig = () => {
+  const apiKey = process.env.BREVO_API_KEY?.trim();
+  const senderEmail = process.env.BREVO_SENDER_EMAIL?.trim();
+  const senderName = process.env.BREVO_SENDER_NAME?.trim() || "TAVRA";
 
-  // Highlight OTP code in terminal logs so developer can see it immediately during testing
-  console.log(
-    "\n=================================================================",
-  );
-  console.log(`[EMAIL SERVICE] 🔑 DISPATCHING OTP FOR: ${email}`);
-  console.log(`[EMAIL SERVICE] 🔑 VERIFICATION CODE: ${otp}`);
-  console.log(
-    "=================================================================\n",
-  );
-
-  let transporterInfo;
-  try {
-    transporterInfo = getTransporter();
-  } catch (configErr) {
-    console.error(
-      `[EMAIL SERVICE] ❌ SMTP Configuration Error: ${configErr.message}`,
+  if (!apiKey || !senderEmail) {
+    throw new Error(
+      "Email service configuration error: BREVO_API_KEY or BREVO_SENDER_EMAIL is missing."
     );
-    throw configErr;
   }
 
-  const { transporter, fromAddress, isTest } = transporterInfo;
+  return {
+    apiKey,
+    senderEmail,
+    senderName,
+  };
+};
+
+const buildVerificationEmailContent = (otp, fullName = "User") => {
+  const displayName = String(fullName || "User").trim() || "User";
+  const safeName = escapeHtml(displayName);
 
   const htmlContent = `
     <!DOCTYPE html>
@@ -181,7 +136,7 @@ const sendVerificationEmail = async (email, otp, fullName = "User") => {
           <h1>TAVRA</h1>
         </div>
         <div class="content">
-          <div class="greeting">Hello <strong>${fullName}</strong>,</div>
+          <div class="greeting">Hello <strong>${safeName}</strong>,</div>
           <p class="text">
             Thank you for registering with TAVRA! Please use the following 6-digit verification code to complete your email verification and activate your account:
           </p>
@@ -201,38 +156,191 @@ const sendVerificationEmail = async (email, otp, fullName = "User") => {
     </html>
   `;
 
-  const textContent = `Hello ${fullName},\n\nYour TAVRA verification code is: ${otp}\n\nThis code will expire in 5 minutes. Never share this code with anyone.\n\nThank you,\nTAVRA Team`;
+  const textContent = `Hello ${displayName},\n\nYour TAVRA verification code is: ${otp}\n\nThis code will expire in 5 minutes. Never share this code with anyone.\n\nThank you,\nTAVRA Team`;
 
-  const mailOptions = {
-    from: fromAddress,
-    to: email,
+  return {
     subject: `Your TAVRA Verification Code: ${otp}`,
-    text: textContent,
-    html: htmlContent,
+    htmlContent,
+    textContent,
+    recipientName: displayName,
   };
+};
+
+const formatBrevoHttpError = (status, responseData, secrets) => {
+  const rawMessage =
+    responseData?.message || responseData?.error || `HTTP ${status}`;
+  const cleanMessage = sanitizeLogText(rawMessage, secrets);
+
+  if (status === 401 || status === 403) {
+    return "Email delivery failed: Brevo API authorization failed. Please verify your Brevo API key and authorized IP settings.";
+  }
+  if (status === 429) {
+    return "Email delivery failed: Email provider rate limit reached. Please try again shortly.";
+  }
+  if (status >= 400 && status < 500) {
+    return `Email delivery failed: Brevo API rejected the email request (${cleanMessage}).`;
+  }
+  return `Email delivery failed: Brevo email service returned HTTP ${status}. Please try again.`;
+};
+
+/**
+ * Dispatches an email via Brevo HTTPS REST API (POST https://api.brevo.com/v3/smtp/email).
+ */
+const sendViaBrevoApi = async ({ email, otp, fullName = "User" }) => {
+  const timestamp = new Date().toLocaleTimeString();
+  let config;
 
   try {
-    const info = await transporter.sendMail(mailOptions);
-    console.log(
-      `[EMAIL SERVICE] [${timestamp}] ✅ Verification email delivered successfully to ${email} (Message ID: ${info.messageId || "dispatched"})`,
+    config = getBrevoConfig();
+  } catch (configErr) {
+    console.error(
+      `[EMAIL SERVICE] [${timestamp}] ❌ Brevo configuration error: ${configErr.message}`
     );
+    throw configErr;
+  }
+
+  const { apiKey, senderEmail, senderName } = config;
+  const secrets = [apiKey, otp];
+  const { subject, htmlContent, textContent, recipientName } =
+    buildVerificationEmailContent(otp, fullName);
+
+  const payload = {
+    sender: {
+      name: senderName,
+      email: senderEmail,
+    },
+    to: [
+      {
+        email,
+        name: recipientName,
+      },
+    ],
+    subject,
+    htmlContent,
+    textContent,
+  };
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), BREVO_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(BREVO_API_URL, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        "api-key": apiKey,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    const rawBody = await response.text();
+    let responseData = null;
+    if (rawBody) {
+      try {
+        responseData = JSON.parse(rawBody);
+      } catch {
+        responseData = { message: sanitizeLogText(rawBody.slice(0, 200), secrets) };
+      }
+    }
+
+    if (!response.ok) {
+      const sanitizedMessage = sanitizeLogText(
+        responseData?.message || responseData?.error || `HTTP ${response.status}`,
+        secrets
+      );
+      console.error("[EMAIL SERVICE] ❌ Brevo API error:", {
+        timestamp,
+        provider: "brevo",
+        recipient: email,
+        status: response.status,
+        code: responseData?.code || null,
+        message: sanitizedMessage,
+      });
+      throw new Error(formatBrevoHttpError(response.status, responseData, secrets));
+    }
+
+    const messageId =
+      responseData?.messageId ||
+      (Array.isArray(responseData?.messageIds) ? responseData.messageIds[0] : null) ||
+      null;
+
+    console.log("[EMAIL SERVICE] ✅ Brevo API response:", {
+      timestamp,
+      provider: "brevo",
+      recipient: email,
+      status: response.status,
+      messageId,
+    });
 
     return {
       success: true,
-      messageId: info.messageId,
-      isTest,
+      messageId,
+      provider: "brevo",
+      isTest: false,
     };
   } catch (error) {
-    console.error(
-      `[EMAIL SERVICE] [${timestamp}] ❌ Failed to send email to ${email}:`,
-      error.message,
-    );
+    if (error?.name === "AbortError") {
+      console.error("[EMAIL SERVICE] ❌ Brevo API timeout:", {
+        timestamp,
+        provider: "brevo",
+        recipient: email,
+        timeoutMs: BREVO_TIMEOUT_MS,
+      });
+      throw new Error(
+        "Email delivery failed: Brevo API request timed out. Please try again."
+      );
+    }
+
+    if (error?.message?.startsWith("Email delivery failed:")) {
+      throw error;
+    }
+
+    const sanitizedError = sanitizeLogText(error?.message || "Unknown network error", secrets);
+    console.error("[EMAIL SERVICE] ❌ Brevo API request failed:", {
+      timestamp,
+      provider: "brevo",
+      recipient: email,
+      message: sanitizedError,
+    });
     throw new Error(
-      `Email delivery failed: ${error.message}. Please check your SMTP settings in backend/.env.`,
+      `Email delivery failed: Unable to reach Brevo email service (${sanitizedError}).`
     );
+  } finally {
+    clearTimeout(timeoutId);
   }
+};
+
+/**
+ * Sends a real 6-digit OTP verification email to the user via Brevo REST API.
+ *
+ * @param {string} email - Recipient email address
+ * @param {string} otp - 6-digit verification code
+ * @param {string} fullName - Recipient's name
+ */
+const sendVerificationEmail = async (email, otp, fullName = "User") => {
+  const timestamp = new Date().toLocaleTimeString();
+  console.log(
+    `[EMAIL SERVICE] [${timestamp}] 📧 Preparing verification email via Brevo for: ${email}`
+  );
+
+  // Never log OTP codes outside test environment
+  if (process.env.NODE_ENV === "test") {
+    console.log(`[EMAIL SERVICE] 🔑 VERIFICATION CODE: ${otp}`);
+    return {
+      success: true,
+      messageId: `test-${Date.now()}`,
+      provider: "brevo-test",
+      isTest: true,
+    };
+  }
+
+  return sendViaBrevoApi({ email, otp, fullName });
 };
 
 module.exports = {
   sendVerificationEmail,
+  sendViaBrevoApi,
+  getBrevoConfig,
 };

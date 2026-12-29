@@ -210,7 +210,7 @@ const register = async (req, res) => {
       lastOtpSentAt: new Date(),
     });
 
-    // 9. Send real email using Nodemailer
+    // 9. Send verification email via Brevo REST API
     await sendVerificationEmail(normalizedEmail, otp, trimmedFullName);
 
     console.log(
@@ -430,7 +430,7 @@ const resendOtp = async (req, res) => {
     pending.lastOtpSentAt = new Date();
     await pending.save();
 
-    // Send real email via Nodemailer
+    // Send verification email via Brevo REST API
     await sendVerificationEmail(pending.email, newOtp, pending.fullName);
 
     console.log(`[AUTH] [${timestamp}] ✅ New OTP resent to ${pending.email}`);
